@@ -1,14 +1,18 @@
 spring:
   application:
     name: payment-gateway
-  datasource:
-    url: jdbc:postgresql://localhost:5432/payments
-    username: user
-    password: pass
-  jpa:
-    hibernate:
-      ddl-auto: update
-    show-sql: true
+  spring:
+    datasource:
+      url: jdbc:h2:mem:pgdb;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH
+      username: sa
+      password:
+      driver-class-name: org.h2.Driver
+    jpa:
+      hibernate:
+        ddl-auto: update
+    h2:
+      console:
+        enabled: true
   redis:
     host: localhost
     port: 6379

@@ -9,7 +9,6 @@ import java.math.BigDecimal;
 public class PaymentResponse {
     private Long id;
     private String status;
-    private BigDecimal amount;
     private Double amount;
     private String currency;
 }

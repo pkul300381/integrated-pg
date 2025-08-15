@@ -1,0 +1,241 @@
+openapi: 3.1.0
+info:
+  title: Payment Gateway API (Acquirer-Aware, Extended Model)
+  version: 0.3.3
+  description: >
+    Production-grade REST contracts for a routing Payment Gateway that talks to multiple Acquirer Switches
+    (Fiserv, FIS, Worldpay, Chase, FirstData, Square, etc.).
+    Supports ISO 8583 and ISO 20022, EMV, 3DS, stored credentials, Level 2/3 data, and acquirer-specific extensions.
+servers:
+  - url: https://api.sandbox.example.com
+  - url: https://api.example.com
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: Payments
+  - name: Refunds
+  - name: Payment Methods
+  - name: UPI
+  - name: Payouts
+  - name: Webhooks
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    IdemKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      schema: { type: string, maxLength: 64 }
+    IntentId:
+      in: path
+      name: intent_id
+      required: true
+      schema: { type: string }
+    PaymentId:
+      in: path
+      name: payment_id
+      required: true
+      schema: { type: string }
+    RefundId:
+      in: path
+      name: refund_id
+      required: true
+      schema: { type: string }
+    CollectId:
+      in: path
+      name: collect_id
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string }
+        message: { type: string }
+        param: { type: string }
+        request_id: { type: string }
+    Currency:
+      type: string
+      minLength: 3
+      maxLength: 3
+      example: INR
+    Amount:
+      type: integer
+      minimum: 0
+      example: 129900
+    Address:
+      type: object
+      properties:
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        postal_code: { type: string }
+        country: { type: string, minLength: 2, maxLength: 2 }
+    MerchantInfo:
+      type: object
+      properties:
+        merchant_id: { type: string }
+        terminal_id: { type: string }
+        merchant_category_code: { type: string }
+        name: { type: string }
+        address: { $ref: '#/components/schemas/Address' }
+        country: { type: string, minLength: 2, maxLength: 2 }
+    RoutingHints:
+      type: object
+      properties:
+        preferred_acquirers: { type: array, items: { type: string } }
+        strategy: { type: string, enum: [primary, ab, smart], default: smart }
+        allow_fallback: { type: boolean, default: true }
+    PaymentIntentCreateRequest:
+      type: object
+      required: [amount, currency, payment_method_types, merchant]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        capture_method: { type: string, enum: [automatic, manual], default: automatic }
+        payment_method_types: { type: array, items: { type: string } }
+        merchant: { $ref: '#/components/schemas/MerchantInfo' }
+        routing: { $ref: '#/components/schemas/RoutingHints' }
+    PaymentIntent:
+      type: object
+      required: [id, status, amount, currency, created_at, merchant]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [requires_confirmation, requires_action, authorized, captured, refunded, failed] }
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        merchant: { $ref: '#/components/schemas/MerchantInfo' }
+        created_at: { type: string, format: date-time }
+    CaptureRequest:
+      type: object
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+    RefundCreateRequest:
+      type: object
+      required: [payment_id, amount]
+      properties:
+        payment_id: { type: string }
+        amount: { $ref: '#/components/schemas/Amount' }
+        reason: { type: string }
+    Refund:
+      type: object
+      required: [id, payment_id, amount, status, created_at]
+      properties:
+        id: { type: string }
+        payment_id: { type: string }
+        amount: { $ref: '#/components/schemas/Amount' }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        created_at: { type: string, format: date-time }
+paths:
+  /v1/payment-intents:
+    post:
+      tags: [Payments]
+      summary: Create a payment intent
+      parameters: [{ $ref: '#/components/parameters/IdemKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentIntentCreateRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Payments]
+      summary: List payment intents
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PaymentIntent' } }
+                  has_more: { type: boolean }
+  /v1/payment-intents/{intent_id}:
+    get:
+      tags: [Payments]
+      summary: Retrieve a payment intent
+      parameters: [{ $ref: '#/components/parameters/IntentId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /v1/payments/{payment_id}/capture:
+    post:
+      tags: [Payments]
+      summary: Capture an authorized payment
+      parameters: [{ $ref: '#/components/parameters/PaymentId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaptureRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /v1/refunds:
+    post:
+      tags: [Refunds]
+      summary: Create a refund
+      parameters: [{ $ref: '#/components/parameters/IdemKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundCreateRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '4XX': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Refunds]
+      summary: List refunds
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Refund' } }
+  /v1/refunds/{refund_id}:
+    get:
+      tags: [Refunds]
+      summary: Retrieve a refund
+      parameters: [{ $ref: '#/components/parameters/RefundId' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '4XX': { $ref: '#/components/responses/Error' }

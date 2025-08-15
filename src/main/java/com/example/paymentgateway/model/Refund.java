@@ -17,7 +17,6 @@ public class Refund {
     private Long id;
 
     private Long paymentId;
-    private BigDecimal amount;
     private Double amount;
     private String status;
 }
