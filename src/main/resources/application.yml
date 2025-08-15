@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: payment-gateway
+  datasource:
+    url: jdbc:postgresql://localhost:5432/payments
+    username: user
+    password: pass
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+  redis:
+    host: localhost
+    port: 6379
+  kafka:
+    bootstrap-servers: localhost:9092
+  elasticsearch:
+    uris: http://localhost:9200
+
+logging:
+  level:
+    root: INFO
+
+---
+# Development profile
+spring:
+  config:
+    activate:
+      on-profile: dev
+
+---
+# Test profile
+spring:
+  config:
+    activate:
+      on-profile: test
+
+---
+# Production profile
+spring:
+  config:
+    activate:
+      on-profile: prod
