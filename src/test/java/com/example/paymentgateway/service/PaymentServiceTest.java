@@ -11,6 +11,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,12 +38,14 @@ public class PaymentServiceTest {
     void testCreatePayment() {
         PaymentRequest request = new PaymentRequest();
         request.setOrderId("order1");
+        request.setAmount(new BigDecimal("100.0"));
         request.setAmount(100.0);
         request.setCurrency("USD");
 
         Payment saved = new Payment();
         saved.setId(1L);
         saved.setOrderId("order1");
+        saved.setAmount(new BigDecimal("100.0"));
         saved.setAmount(100.0);
         saved.setCurrency("USD");
         saved.setStatus("PENDING");
@@ -52,7 +55,9 @@ public class PaymentServiceTest {
         PaymentResponse response = paymentService.createPayment(request);
         assertNotNull(response);
         assertEquals("PENDING", response.getStatus());
+        assertEquals(0, response.getAmount().compareTo(new BigDecimal("100.0")));
         assertEquals(100.0, response.getAmount());
+
     }
 
     @Test
@@ -60,6 +65,7 @@ public class PaymentServiceTest {
         Payment payment = new Payment();
         payment.setId(2L);
         payment.setStatus("APPROVED");
+        payment.setAmount(new BigDecimal("50.0"));
         payment.setAmount(50.0);
         payment.setCurrency("USD");
         when(paymentRepository.findById(2L)).thenReturn(Optional.of(payment));
@@ -67,6 +73,7 @@ public class PaymentServiceTest {
         PaymentResponse response = paymentService.getPayment(2L);
         assertNotNull(response);
         assertEquals("APPROVED", response.getStatus());
+        assertEquals(0, response.getAmount().compareTo(new BigDecimal("50.0")));
         assertEquals(50.0, response.getAmount());
     }
 }
