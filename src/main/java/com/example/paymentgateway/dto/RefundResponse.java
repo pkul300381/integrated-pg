@@ -10,4 +10,6 @@ public class RefundResponse {
     private Long id;
     private String status;
     private BigDecimal amount;
+    private Double amount;
+
 }

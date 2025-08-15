@@ -13,4 +13,6 @@ public class RefundRequest {
     @NotNull
     @Positive
     private BigDecimal amount;
+    private Double amount;
+
 }

@@ -6,6 +6,619 @@ paths:
   /payments:
     post:
       summary: Create payment
+
+openapi: 3.1.0
+info:
+  title: Payment Gateway API (Acquirer-Aware, Extended Model)
+  version: 0.3.0
+  description: >
+    Production-grade REST contracts for a routing Payment Gateway that talks to multiple Acquirer Switches
+    (Fiserv, FIS, Worldpay, Chase, FirstData, Square, etc.).
+    The model includes all attributes typically needed to construct clean ISO 8583 messages (or acquirer JSON),
+    plus optional ISO 20022 hooks for payouts, Level 2/3 data, EMV, 3DS, wallet cryptograms, stored-credential
+    indicators, and acquirer-specific pass-through fields. Amounts in **minor units**; timestamps **RFC3339 UTC**.
+servers:
+  - url: https://api.sandbox.example.com
+  - url: https://api.example.com
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: Payments
+  - name: Refunds
+  - name: Payment Methods
+  - name: UPI
+  - name: Payouts
+  - name: Webhooks
+  - name: Metadata
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  parameters:
+    IdemKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      schema: { type: string, maxLength: 64 }
+    IntentId:
+      in: path
+      name: intent_id
+      required: true
+      schema: { type: string }
+    PaymentId:
+      in: path
+      name: payment_id
+      required: true
+      schema: { type: string }
+    RefundId:
+      in: path
+      name: refund_id
+      required: true
+      schema: { type: string }
+    CollectId:
+      in: path
+      name: collect_id
+      required: true
+      schema: { type: string }
+  responses:
+    Error:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        code: { type: string }
+        message: { type: string }
+        param: { type: string }
+        request_id: { type: string }
+
+    Currency:
+      type: string
+      minLength: 3
+      maxLength: 3
+      example: INR
+
+    Amount:
+      type: integer
+      minimum: 0
+      example: 129900
+
+    Address:
+      type: object
+      properties:
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        postal_code: { type: string }
+        country: { type: string, minLength: 2, maxLength: 2 }
+
+    MerchantInfo:
+      type: object
+      properties:
+        merchant_id: { type: string, description: "ISO8583 DE42" }
+        terminal_id: { type: string, description: "ISO8583 DE41; virtual for CNP" }
+        merchant_category_code: { type: string, description: "MCC; ISO8583 DE18" }
+        name: { type: string, description: "Acceptor name; ISO8583 DE43 part" }
+        address: { $ref: '#/components/schemas/Address' }
+        country: { type: string, minLength: 2, maxLength: 2, description: "DE43 country" }
+        sub_merchant:
+          type: object
+          description: "Optional sub-merchant/marketplace info (Visa/MC nested seller)"
+          properties:
+            id: { type: string }
+            name: { type: string }
+            mcc: { type: string }
+            address: { $ref: '#/components/schemas/Address' }
+            phone: { type: string }
+            email: { type: string, format: email }
+
+    RoutingHints:
+      type: object
+      properties:
+        preferred_acquirers:
+          type: array
+          items: { type: string }
+        strategy:
+          type: string
+          enum: [primary, ab, smart]
+          default: smart
+        currency_conversion:
+          type: string
+          enum: [dynamic_on, dynamic_off]
+          default: dynamic_off
+        network_preference:
+          type: string
+          enum: [visa, mastercard, rupay, amex, discover, jcb, auto]
+          default: auto
+        allow_fallback: { type: boolean, default: true }
+
+    Level2Level3:
+      type: object
+      description: "Optional Level2/3 enhanced data"
+      properties:
+        customer_reference: { type: string }
+        tax_amount: { $ref: '#/components/schemas/Amount' }
+        tax_rate: { type: number }
+        freight_amount: { $ref: '#/components/schemas/Amount' }
+        duty_amount: { $ref: '#/components/schemas/Amount' }
+        discount_amount: { $ref: '#/components/schemas/Amount' }
+        ship_from: { $ref: '#/components/schemas/Address' }
+        ship_to: { $ref: '#/components/schemas/Address' }
+        line_items:
+          type: array
+          items:
+            type: object
+            properties:
+              sku: { type: string }
+              description: { type: string }
+              quantity: { type: integer, minimum: 1 }
+              unit_of_measure: { type: string }
+              unit_cost: { $ref: '#/components/schemas/Amount' }
+              tax_amount: { $ref: '#/components/schemas/Amount' }
+              discount_amount: { $ref: '#/components/schemas/Amount' }
+
+    StoredCredential:
+      type: object
+      description: "CIT/MIT indicators"
+      properties:
+        initiator:
+          type: string
+          enum: [cardholder, merchant]
+        initial_transaction: { type: boolean, default: false }
+        reason_type:
+          type: string
+          enum: [recurring, installment, unscheduled]
+        network_indicator:
+          type: string
+          description: "Visa/MC scheme-specific indicator"
+
+    OrderInfo:
+      type: object
+      properties:
+        order_id: { type: string }
+        description: { type: string }
+        invoice_number: { type: string }
+        level2_level3: { $ref: '#/components/schemas/Level2Level3' }
+        surcharge: { $ref: '#/components/schemas/Amount' }
+        convenience_fee: { $ref: '#/components/schemas/Amount' }
+        tip_amount: { $ref: '#/components/schemas/Amount' }
+
+    RiskSignals:
+      type: object
+      description: "Optional fraud/risk inputs"
+      properties:
+        ip_address: { type: string }
+        email: { type: string, format: email }
+        phone: { type: string }
+        device_id: { type: string }
+        device_fingerprint: { type: string }
+        shipping_address: { $ref: '#/components/schemas/Address' }
+        billing_address: { $ref: '#/components/schemas/Address' }
+        velocity_cart_value_24h: { $ref: '#/components/schemas/Amount' }
+        previous_attempts_24h: { type: integer }
+
+    PaymentStatus:
+      type: string
+      enum: [requires_confirmation, requires_action, authorized, captured, partially_captured, refunded, failed]
+
+    PaymentIntentCreateRequest:
+      type: object
+      required: [amount, currency, payment_method_types, merchant]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        capture_method:
+          type: string
+          enum: [automatic, manual]
+          default: automatic
+        payment_method_types:
+          type: array
+          items:
+            type: string
+            enum: [card, upi, netbanking, wallet, card_present]
+        order: { $ref: '#/components/schemas/OrderInfo' }
+        merchant: { $ref: '#/components/schemas/MerchantInfo' }
+        routing: { $ref: '#/components/schemas/RoutingHints' }
+        customer:
+          type: object
+          properties:
+            id: { type: string }
+            email: { type: string, format: email }
+            phone: { type: string }
+        stored_credential: { $ref: '#/components/schemas/StoredCredential' }
+        metadata:
+          type: object
+          additionalProperties: { type: string, maxLength: 2000 }
+
+    PaymentIntent:
+      type: object
+      required: [id, status, amount, currency, created_at, merchant]
+      properties:
+        id: { type: string }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        amount: { $ref: '#/components/schemas/Amount' }
+        amount_captured: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        order: { $ref: '#/components/schemas/OrderInfo' }
+        merchant: { $ref: '#/components/schemas/MerchantInfo' }
+        routing: { $ref: '#/components/schemas/RoutingHints' }
+        stored_credential: { $ref: '#/components/schemas/StoredCredential' }
+        latest_payment_method_id: { type: string }
+        next_action: { $ref: '#/components/schemas/NextAction' }
+        auth:
+          type: object
+          description: "Acquirer response mapped from ISO8583"
+          properties:
+            acquirer: { type: string }
+            rrn: { type: string, description: "DE37" }
+            stan: { type: string, description: "DE11" }
+            auth_code: { type: string, description: "DE38" }
+            response_code: { type: string, description: "DE39" }
+            response_message: { type: string }
+            network_reference_id: { type: string }
+            retrieval_reference_number: { type: string }
+            pos_entry_mode: { type: string, description: "DE22 final used" }
+            pos_condition_code: { type: string, description: "DE25" }
+            additional_data: { type: object, additionalProperties: { type: string } }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    NextAction:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [redirect, three_ds_challenge, upi_collect_pending]
+        redirect_url: { type: string, format: uri }
+        three_ds:
+          type: object
+          properties:
+            version: { type: string }
+            acs_url: { type: string, format: uri }
+            creq: { type: string }
+            acs_reference_number: { type: string }
+            acs_transaction_id: { type: string }
+        upi:
+          type: object
+          properties:
+            collect_id: { type: string }
+            expires_at: { type: string, format: date-time }
+
+    ConfirmPaymentRequest:
+      type: object
+      required: [payment_intent_id, payment_method, channel]
+      properties:
+        payment_intent_id: { type: string }
+        capture: { type: boolean, default: true }
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        stored_credential: { $ref: '#/components/schemas/StoredCredential' }
+        risk_signals: { $ref: '#/components/schemas/RiskSignals' }
+        payment_method:
+          type: object
+          required: [type]
+          properties:
+            type:
+              type: string
+              enum: [card, card_present, upi]
+            token_id: { type: string, description: "Token from /payment-methods/card/tokenize" }
+            network_token:
+              type: object
+              properties:
+                token_requestor_id: { type: string }
+                cryptogram: { type: string }
+                eci: { type: string }
+            card:
+              type: object
+              properties:
+                brand: { type: string }
+                exp_month: { type: integer, minimum: 1, maximum: 12 }
+                exp_year: { type: integer, minimum: 2024, maximum: 2100 }
+            pos:
+              type: object
+              properties:
+                entry_mode:
+                  type: string
+                  enum: [CONTACT, CONTACTLESS, MSR, MANUAL]
+                fallback_reason: { type: string, description: "chip_failure, fallback_rules, etc." }
+                emv:
+                  type: object
+                  properties:
+                    tags_tlv_hex: { type: string, description: "Full DE55 TLV" }
+                    app_label: { type: string }
+                    aid: { type: string }
+                    tvr: { type: string }
+                    tsi: { type: string }
+                    unpredictable_number: { type: string }
+                msr:
+                  type: object
+                  properties:
+                    track2_data: { type: string }
+                pin:
+                  type: object
+                  properties:
+                    pin_block: { type: string }
+                    pin_format: { type: string, enum: [ISO-0, ISO-1, ISO-3] }
+                dukpt:
+                  type: object
+                  properties:
+                    ksn: { type: string }
+            upi:
+              type: object
+              properties:
+                vpa: { type: string }
+                expiry_seconds: { type: integer, default: 300 }
+        channel:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [CNP, CP] }
+            ecom:
+              type: object
+              properties:
+                ip_address: { type: string }
+                user_agent: { type: string }
+                device_id: { type: string }
+                avs:
+                  type: object
+                  properties:
+                    billing_postal_code: { type: string }
+                    country: { type: string, minLength: 2, maxLength: 2 }
+                _3ds:
+                  type: object
+                  properties:
+                    version: { type: string }
+                    eci: { type: string }
+                    cavv: { type: string }
+                    ds_transaction_id: { type: string }
+                    authentication_method: { type: string }
+                    challenge_indicator: { type: string }
+                wallet:
+                  type: object
+                  properties:
+                    type: { type: string, enum: [applepay, googlepay] }
+                    cryptogram: { type: string }
+                    eci: { type: string }
+            pos:
+              type: object
+              properties:
+                terminal_capability: { type: string }
+                pos_condition_code: { type: string }
+                merchant_location:
+                  type: object
+                  properties:
+                    lat: { type: number }
+                    lon: { type: number }
+        order: { $ref: '#/components/schemas/OrderInfo' }
+        merchant: { $ref: '#/components/schemas/MerchantInfo' }
+        routing: { $ref: '#/components/schemas/RoutingHints' }
+        acquirer_extensions:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string }
+        return_url: { type: string, format: uri }
+
+    CaptureRequest:
+      type: object
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+
+    RefundCreateRequest:
+      type: object
+      required: [payment_id, amount]
+      properties:
+        payment_id: { type: string }
+        amount: { $ref: '#/components/schemas/Amount' }
+        reason: { type: string }
+        reason_code:
+          type: string
+          description: "Optional acquirer reason code"
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+        acquirer_extensions:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: { type: string }
+
+    Refund:
+      type: object
+      required: [id, payment_id, amount, status, created_at]
+      properties:
+        id: { type: string }
+        payment_id: { type: string }
+        amount: { $ref: '#/components/schemas/Amount' }
+        status:
+          type: string
+          enum: [pending, succeeded, failed]
+        reason: { type: string }
+        reason_code: { type: string }
+        acquirer:
+          type: object
+          properties:
+            rrn: { type: string }
+            stan: { type: string }
+            response_code: { type: string }
+            auth_code: { type: string }
+        created_at: { type: string, format: date-time }
+
+    CardTokenizeRequest:
+      type: object
+      required: [pan, exp_month, exp_year]
+      properties:
+        pan: { type: string, minLength: 12, maxLength: 19 }
+        exp_month: { type: integer, minimum: 1, maximum: 12 }
+        exp_year: { type: integer, minimum: 2024, maximum: 2100 }
+        cardholder_name: { type: string }
+        cvv: { type: string, minLength: 3, maxLength: 4 }
+        billing_address: { $ref: '#/components/schemas/Address' }
+
+    PaymentMethod:
+      type: object
+      required: [id, type, created_at]
+      properties:
+        id: { type: string }
+        type:
+          type: string
+          enum: [card, network_token]
+        card:
+          type: object
+          properties:
+            brand: { type: string }
+            last4: { type: string }
+            exp_month: { type: integer }
+            exp_year: { type: integer }
+            token_type: { type: string, enum: [vault, network] }
+        created_at: { type: string, format: date-time }
+
+    UpiCollectRequest:
+      type: object
+      required: [amount, currency, vpa]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        vpa: { type: string }
+        expiry_seconds: { type: integer, default: 300 }
+        note: { type: string }
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+
+    UpiCollectResponse:
+      type: object
+      required: [collect_id, status, expires_at]
+      properties:
+        collect_id: { type: string }
+        status:
+          type: string
+          enum: [pending, accepted, declined, expired]
+        expires_at: { type: string, format: date-time }
+        next_action: { $ref: '#/components/schemas/NextAction' }
+
+    UpiCollect:
+      type: object
+      properties:
+        collect_id: { type: string }
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        vpa: { type: string }
+        status:
+          type: string
+          enum: [pending, accepted, declined, expired]
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    UpiIntentRequest:
+      type: object
+      required: [amount, currency, payee_vpa]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        payee_vpa: { type: string }
+        merchant_info:
+          type: object
+          properties:
+            name: { type: string }
+            code: { type: string }
+        txn_note: { type: string }
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+
+    UpiIntentResponse:
+      type: object
+      required: [deeplink, qr_svg]
+      properties:
+        deeplink: { type: string, format: uri }
+        qr_svg: { type: string, description: "Base64-encoded SVG" }
+
+    PayoutCreateRequest:
+      type: object
+      required: [amount, currency, destination]
+      properties:
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        destination:
+          type: object
+          properties:
+            type: { type: string, enum: [bank_account, upi_vpa] }
+            bank_account:
+              type: object
+              properties:
+                account_number: { type: string }
+                ifsc: { type: string }
+                name: { type: string }
+            upi_vpa: { type: string }
+        reference: { type: string }
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+        iso20022:
+          type: object
+          description: "Optional ISO 20022 elements for pain.001"
+          properties:
+            end_to_end_id: { type: string }
+            category_purpose: { type: string }
+            remittance_info: { type: string }
+
+    Payout:
+      type: object
+      required: [id, status, amount, currency, created_at]
+      properties:
+        id: { type: string }
+        status:
+          type: string
+          enum: [pending, processing, succeeded, failed]
+        amount: { $ref: '#/components/schemas/Amount' }
+        currency: { $ref: '#/components/schemas/Currency' }
+        reference: { type: string }
+        created_at: { type: string, format: date-time }
+
+    WebhookEndpointCreateRequest:
+      type: object
+      required: [url, events]
+      properties:
+        url: { type: string, format: uri }
+        secret: { type: string }
+        events:
+          type: array
+          items:
+            type: string
+            enum:
+              - payment.intent.created
+              - payment.authorized
+              - payment.captured
+              - payment.failed
+              - refund.succeeded
+              - refund.failed
+              - upi.collect.updated
+
+    WebhookEndpoint:
+      type: object
+      required: [id, url, created_at]
+      properties:
+        id: { type: string }
+        url: { type: string, format: uri }
+        events:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+
+paths:
+  /v1/payment-intents:
+    post:
+      tags: [Payments]
+      summary: Create a payment intent
+      parameters: [ { $ref: '#/components/parameters/IdemKey' } ]
       requestBody:
         required: true
         content:
@@ -38,6 +651,48 @@ paths:
   /refunds:
     post:
       summary: Create refund
+=======
+            schema: { $ref: '#/components/schemas/PaymentIntentCreateRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Payments]
+      summary: List payment intents
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaymentIntent' }
+                  has_more: { type: boolean }
+                  next_cursor: { type: string }
+
+  /v1/payment-intents/{intent_id}:
+    get:
+      tags: [Payments]
+      summary: Retrieve a payment intent
+      parameters: [ { $ref: '#/components/parameters/IntentId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Payments]
+      summary: Update metadata/allowed methods
+      parameters: [ { $ref: '#/components/parameters/IntentId' }, { $ref: '#/components/parameters/IdemKey' } ]
       requestBody:
         required: true
         content:
@@ -107,3 +762,219 @@ components:
           type: string
         amount:
           type: number
+              type: object
+              properties:
+                payment_method_types:
+                  type: array
+                  items:
+                    type: string
+                    enum: [card, upi, netbanking, wallet, card_present]
+                metadata:
+                  type: object
+                  additionalProperties: { type: string, maxLength: 2000 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/payments/confirm:
+    post:
+      tags: [Payments]
+      summary: Confirm (authorize/sale) a payment
+      parameters: [ { $ref: '#/components/parameters/IdemKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmPaymentRequest' }
+      responses:
+        '200':
+          description: Synchronous auth/capture success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '402':
+          description: Step-up required (3DS/UPI Collect)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NextAction' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/payments/{payment_id}/capture:
+    post:
+      tags: [Payments]
+      summary: Capture an authorized payment (full/partial)
+      parameters: [ { $ref: '#/components/parameters/PaymentId' }, { $ref: '#/components/parameters/IdemKey' } ]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CaptureRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentIntent' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/refunds:
+    post:
+      tags: [Refunds]
+      summary: Create a refund
+      parameters: [ { $ref: '#/components/parameters/IdemKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundCreateRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '4XX': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Refunds]
+      summary: List refunds
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Refund' }
+                  has_more: { type: boolean }
+                  next_cursor: { type: string }
+
+  /v1/refunds/{refund_id}:
+    get:
+      tags: [Refunds]
+      summary: Retrieve a refund
+      parameters: [ { $ref: '#/components/parameters/RefundId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Refund' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/payment-methods/card/tokenize:
+    post:
+      tags: [Payment Methods]
+      summary: Tokenize card data (vault or network token)
+      parameters: [ { $ref: '#/components/parameters/IdemKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CardTokenizeRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentMethod' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/upi/collect:
+    post:
+      tags: [UPI]
+      summary: Create a UPI Collect request
+      parameters: [ { $ref: '#/components/parameters/IdemKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpiCollectRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpiCollectResponse' }
+        '4XX': { $ref: '#/components/responses/Error' }
+  /v1/upi/collect/{collect_id}:
+    get:
+      tags: [UPI]
+      summary: Retrieve a UPI Collect status
+      parameters: [ { $ref: '#/components/parameters/CollectId' } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpiCollect' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/upi/intent:
+    post:
+      tags: [UPI]
+      summary: Build a UPI intent/deeplink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpiIntentRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UpiIntentResponse' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/payouts:
+    post:
+      tags: [Payouts]
+      summary: Create a payout (ISO20022-ready)
+      parameters: [ { $ref: '#/components/parameters/IdemKey' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PayoutCreateRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payout' }
+        '4XX': { $ref: '#/components/responses/Error' }
+
+  /v1/webhooks/endpoints:
+    post:
+      tags: [Webhooks]
+      summary: Register a webhook endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEndpointCreateRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebhookEndpoint' }
+        '4XX': { $ref: '#/components/responses/Error' }
+    get:
+      tags: [Webhooks]
+      summary: List webhook endpoints
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/WebhookEndpoint' }

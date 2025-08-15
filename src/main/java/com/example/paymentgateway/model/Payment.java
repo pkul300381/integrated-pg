@@ -18,5 +18,6 @@ public class Payment {
     private String orderId;
     private String status;
     private BigDecimal amount;
+    private Double amount;
     private String currency;
 }

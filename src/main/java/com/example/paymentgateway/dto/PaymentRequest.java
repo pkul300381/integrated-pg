@@ -13,6 +13,7 @@ public class PaymentRequest {
     @NotNull
     @Positive
     private BigDecimal amount;
+    private Double amount;
 
     @NotNull
     private String currency;
