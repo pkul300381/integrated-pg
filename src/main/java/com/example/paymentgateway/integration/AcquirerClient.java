@@ -12,6 +12,8 @@ public class AcquirerClient {
     }
 
     public void processRefund(Long paymentId, BigDecimal amount) {
+        // TODO: integrate with external acquirer
+    }
     public void processPayment(String orderId, Double amount) {
         // TODO: integrate with external acquirer
     }
